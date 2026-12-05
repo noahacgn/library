@@ -1,7 +1,13 @@
 name: Daily JAVLibrary ranking check
+run-name: ${{ inputs.test_email && 'Test email · Daily JAVLibrary ranking check' || 'Daily JAVLibrary ranking check' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      test_email:
+        description: 发送一封带头像卡片的测试邮件（不修改 data/latest.json）
+        type: boolean
+        default: false
   schedule:
     # 避开整点调度高峰：北京时间 09:37（UTC 01:37）主跑，21:37（UTC 13:37）补跑。
     - cron: '37 1 * * *'
@@ -28,7 +34,7 @@ jobs:
         run: |
           today_utc="$(date -u +%Y-%m-%d)"
           if matched="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/daily-ranking.yml/runs?status=success&per_page=10" \
-            --jq ".workflow_runs[] | select((.id | tostring) != \"${CURRENT_RUN_ID}\" and (.created_at | startswith(\"${today_utc}\"))) | .id")"; then
+            --jq ".workflow_runs[] | select((.id | tostring) != \"${CURRENT_RUN_ID}\" and (.created_at | startswith(\"${today_utc}\")) and (.display_title | startswith(\"Test email\") | not)) | .id")"; then
             if [ -n "$matched" ]; then
               first_id="$(printf '%s\n' "$matched" | head -n 1)"
               echo "Today (${today_utc} UTC) already has a successful run (${first_id}); skipping."
@@ -60,10 +66,15 @@ jobs:
           SCRAPERAPI_KEY: ${{ secrets.SCRAPERAPI_KEY }}
           QQ_EMAIL: ${{ secrets.QQ_EMAIL }}
           QQ_SMTP_AUTH_CODE: ${{ secrets.QQ_SMTP_AUTH_CODE }}
-        run: python scripts/check_ranking.py
+        run: |
+          if [ "${{ inputs.test_email }}" = "true" ]; then
+            python scripts/check_ranking.py --test-email
+          else
+            python scripts/check_ranking.py
+          fi
 
       - name: Commit ranking state
-        if: steps.guard.outputs.skip != 'true'
+        if: steps.guard.outputs.skip != 'true' && inputs.test_email != true
         run: |
           if [ -z "$(git status --porcelain -- data/latest.json)" ]; then
             echo "No ranking state changes."
