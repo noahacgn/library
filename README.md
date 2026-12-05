@@ -20,7 +20,7 @@ QQ 邮箱需要先在网页端开启 SMTP/IMAP 服务，并生成授权码。脚
 
 ## 运行方式
 
-GitHub Actions 会在每天北京时间 09:00 自动运行，也可以在 Actions 页面手动触发 `Daily JAVLibrary ranking check`。
+GitHub Actions 会在每天北京时间 09:37 自动运行，并在 21:37 补跑一次（如果当天 UTC 已有成功运行则自动跳过，避免重复消耗 ScraperAPI 额度），也可以在 Actions 页面手动触发 `Daily JAVLibrary ranking check`。
 
 首次运行没有 `data/latest.json` 时，只会初始化基线状态文件，不会发送邮件。之后只有 Top 20 演员 ID 顺序变化时才发送邮件并更新状态文件。
 
@@ -43,6 +43,6 @@ python scripts/check_ranking.py --no-email --state-path data/local-test.json
 ## 设计说明
 
 - 不使用第三方 Python 依赖，网络请求、HTML 解析、JSON 和邮件发送都使用标准库。
-- ScraperAPI 固定使用 `render=true`，这是前期验证能绕过 Cloudflare 并拿到排行榜数据的参数。
+- ScraperAPI 依次尝试 `render+wait_for_starbox`、`render`、`render+premium` 绕过 Cloudflare，并在短时失败时最多重试 4 轮。
 - 页面上的 `▲`、`▼` 标记和头像链接变化不会触发邮件；只有 Top 20 演员 ID 顺序变化才触发。
 - 公开仓库如果长期没有活动，GitHub 可能停用定时 workflow；当前方案不做无变化心跳提交，保持提交历史干净。
