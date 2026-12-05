@@ -1,7 +1,10 @@
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from scripts import check_ranking
 
@@ -65,6 +68,18 @@ class ParseRankingTests(unittest.TestCase):
 
 
 class FetchFallbackTests(unittest.TestCase):
+    def test_profiles_exclude_unsupported_ultra_premium(self):
+        profile_names = [name for name, _ in check_ranking.SCRAPERAPI_PROFILES]
+
+        self.assertEqual(["render+wait_for_starbox", "render", "render+premium"], profile_names)
+        for _, params in check_ranking.SCRAPERAPI_PROFILES:
+            self.assertNotIn("ultra_premium", params)
+
+    def test_fetch_ranking_html_wraps_timeout_errors(self):
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaisesRegex(check_ranking.RankingError, "timed out"):
+                check_ranking.fetch_ranking_html("key")
+
     def test_fetch_current_ranking_falls_back_after_request_error(self):
         calls = []
 
@@ -74,7 +89,8 @@ class FetchFallbackTests(unittest.TestCase):
                 raise check_ranking.RankingError("HTTP 500")
             return html_for()
 
-        items = check_ranking.fetch_current_ranking("key", fetcher=fetcher)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            items = check_ranking.fetch_current_ranking("key", fetcher=fetcher)
 
         self.assertEqual(20, len(items))
         self.assertEqual({"render": "true", "wait_for_selector": ".starbox"}, calls[0])
@@ -89,7 +105,8 @@ class FetchFallbackTests(unittest.TestCase):
                 return "<html></html>"
             return html_for()
 
-        items = check_ranking.fetch_current_ranking("key", fetcher=fetcher)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            items = check_ranking.fetch_current_ranking("key", fetcher=fetcher)
 
         self.assertEqual(20, len(items))
         self.assertEqual({"render": "true", "wait_for_selector": ".starbox"}, calls[0])
@@ -106,13 +123,14 @@ class FetchFallbackTests(unittest.TestCase):
                 raise check_ranking.RankingError("HTTP 500")
             return html_for()
 
-        items = check_ranking.fetch_current_ranking(
-            "key",
-            fetcher=fetcher,
-            attempts=2,
-            retry_delays=(7,),
-            sleeper=sleeps.append,
-        )
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            items = check_ranking.fetch_current_ranking(
+                "key",
+                fetcher=fetcher,
+                attempts=2,
+                retry_delays=(7,),
+                sleeper=sleeps.append,
+            )
 
         self.assertEqual(20, len(items))
         self.assertEqual(7, sleeps[0])

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -25,13 +26,12 @@ STATE_PATH = Path("data/latest.json")
 EXPECTED_RANKING_SIZE = 20
 SMTP_HOST = "smtp.qq.com"
 SMTP_PORT = 465
-FETCH_ATTEMPTS = 3
-FETCH_RETRY_DELAYS_SECONDS = (60, 180)
+FETCH_ATTEMPTS = 4
+FETCH_RETRY_DELAYS_SECONDS = (60, 120, 180)
 SCRAPERAPI_PROFILES = (
     ("render+wait_for_starbox", {"render": "true", "wait_for_selector": ".starbox"}),
     ("render", {"render": "true"}),
     ("render+premium", {"render": "true", "premium": "true"}),
-    ("render+ultra_premium", {"render": "true", "ultra_premium": "true"}),
 )
 
 
@@ -62,12 +62,18 @@ def fetch_current_ranking(
         for profile_name, scraperapi_params in SCRAPERAPI_PROFILES:
             try:
                 html = fetcher(api_key, scraperapi_params, timeout)
-                return parse_ranking(html)
+                ranking = parse_ranking(html)
+                print(f"抓取成功: 第 {attempt}/{attempts} 次 {profile_name}", flush=True)
+                return ranking
             except RankingError as exc:
-                errors.append(f"第 {attempt} 次 {profile_name}: {exc}")
+                message = f"第 {attempt} 次 {profile_name}: {exc}"
+                errors.append(message)
+                print(f"抓取失败: {message}", file=sys.stderr, flush=True)
         if attempt < attempts:
             delay_index = min(attempt - 1, len(retry_delays) - 1)
-            sleeper(retry_delays[delay_index])
+            delay = retry_delays[delay_index]
+            print(f"第 {attempt}/{attempts} 轮均失败，{delay} 秒后重试...", file=sys.stderr, flush=True)
+            sleeper(delay)
     raise RankingError("所有 ScraperAPI 参数组合均失败:\n- " + "\n- ".join(errors))
 
 
@@ -94,6 +100,8 @@ def fetch_ranking_html(api_key: str, scraperapi_params: dict[str, str] | None = 
         raise RankingError(f"ScraperAPI 请求失败: HTTP {exc.code}. {message}") from exc
     except urllib.error.URLError as exc:
         raise RankingError(f"ScraperAPI 请求失败: {exc.reason}") from exc
+    except (TimeoutError, http.client.HTTPException, OSError) as exc:
+        raise RankingError(f"ScraperAPI 请求失败: {exc}") from exc
 
     if status and status >= 400:
         raise RankingError(f"ScraperAPI 请求失败: HTTP {status}")
